@@ -13,3 +13,4 @@ venv/
 /output/
 /debug/
 **/.DS_Store
+.workbuddy/

@@ -1,10 +1,38 @@
+# 自建的 Pexels 抓取服务：只给同机的 geo-agent 容器用，公网不可达。
+# 端口绑在 docker0 网关（172.17.0.1），宿主机与同机容器可达，外网连不上；
+# 不绑 0.0.0.0，也不加 nginx 反代。geo-agent 侧用 http://host.docker.internal:8000 访问。
+# 隔离：非 root、只读根文件系统、丢掉全部 capability、禁提权、限进程数与资源。
 services:
   pexels-scraper:
     build: .
+    image: pexels-scraper:0.16.3
+    container_name: pexels-scraper
     restart: unless-stopped
     ports:
-      - "8000:8000"
+      - "172.17.0.1:${PORT:-8000}:8000"
     environment:
-      - PORT=8000
-      # Optional — Pexels answers cloud servers too, so leave this unset.
-      # - PEXELS_PROXY=http://user:pass@host:port
+      PORT: "8000"
+      # 可选：只有 Pexels 封了服务器 IP 才需要
+      # PEXELS_PROXY: http://user:pass@host:port
+      # 可选：Pexels 换掉公开 client id 时改（全部 401 才需要动）
+      # PEXELS_CLIENT_ID: ""
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 512m
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

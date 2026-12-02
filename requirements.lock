@@ -1,0 +1,13 @@
+# 运行时依赖的精确版本，镜像只装这一份（requirements.txt 留给开发与测试，含 pytest）。
+# 上游没有 lock，requirements.txt 是范围（如 curl_cffi>=0.16,<0.17），不锁死的话
+# 同一次构建在不同时间可能装到不同代码——这是自建服务最现实的供应链风险。
+# 升级：改这里的版本 → docker compose build → 跑一遍 /health 与 /videos/search 再上线。
+bottle==0.13.5
+certifi==2026.11.20
+cffi==2.1.1
+cheroot==11.1.2
+curl_cffi==0.16.3
+jaraco.functools==4.6.0
+marshmallow==4.4.0
+more-itertools==11.2.1
+pycparser==3.12
