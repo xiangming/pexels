@@ -26,12 +26,22 @@ curl http://172.17.0.1:8000/health      # 宿主机自测
 
 ### 出口（机房 IP 会被 Cloudflare 拦）
 
-2026-12-03 实测：从阿里云深圳（bgeo，120.76.250.82）访问 `www.pexels.com`，首页与 JSON API 都是 **403 + "Just a moment..."** 挑战页；`api.pexels.com` 正常回 401（可达），`images`/`videos` CDN 可直连。腾讯云的 81.71.68.119、47.76.118.62 的 JSON API 都是 200。
+2026-12-03 实测：从阿里云深圳（bgeo，120.76.250.82）访问 `www.pexels.com`，首页与 JSON API 都是 **403 + "Just a moment..."** 挑战页；`api.pexels.com` 正常回 401（可达），`images`/`videos` CDN 可直连。腾讯云（81.71.68.119、47.76.118.62）和北京机房代理的 JSON API 都是 200。
 
-所以这台机器上必须给 JSON 请求一个出口，视频下载不用管（CDN 直连）：
+所以这台机器上必须给 JSON 请求一个出口，视频下载不用管（CDN 直连）。出口按顺序取第一个能返回 200 的：
 
 ```bash
-# bgeo 上，经腾讯云那台做 SSH 动态转发
+# /etc/pexels-egress.conf —— 一行一个，按顺序尝试
+beijing|http://<user>:<pass>@203.191.0.108:2018
+shanghai|http://<user>:<pass>@61.172.168.253:2018
+tencent-tunnel|socks5h://172.17.0.1:1080
+```
+
+`/usr/local/bin/pexels-egress` 探第一条能用的出口，和当前不一致才重建容器（`PEXELS_PROXY` 是启动参数），配合 `pexels-egress.timer` 每 5 分钟跑一次。当前出口记在 `/etc/pexels-egress.active`。
+
+最后一档是腾讯云的 SSH 动态转发，作为兜底常驻：
+
+```bash
 cat > /etc/systemd/system/pexels-tunnel.service <<'EOF'
 [Unit]
 Description=Pexels SOCKS 出口
@@ -49,7 +59,7 @@ EOF
 systemctl enable --now pexels-tunnel
 ```
 
-容器带 `PEXELS_PROXY=socks5h://172.17.0.1:1080` 启动（compose 里已留出这一行）。出口被封时把 systemd 里的地址换成备用的 `47.76.118.62`（同样是腾讯云，实测 200），`systemctl restart pexels-tunnel` 即可，不用重建容器。
+容器启动参数里带 `PEXELS_PROXY`（compose 已透传 `${PEXELS_PROXY:-}`）。换出口只要改 `/etc/pexels-egress.active` 或者等巡检自动切，不用手工重建容器。
 
 geo-agent 那边（`/opt/geo-agent/.env.prod`）：
 
