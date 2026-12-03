@@ -12,8 +12,8 @@ services:
       - "172.17.0.1:${PORT:-8000}:8000"
     environment:
       PORT: "8000"
-      # 可选：只有 Pexels 封了服务器 IP 才需要
-      # PEXELS_PROXY: http://user:pass@host:port
+      # 机房 IP 会被 Cloudflare 拦（403 挑战页），JSON 请求要走出口；见 DEPLOY.md
+      PEXELS_PROXY: ${PEXELS_PROXY:-}
       # 可选：Pexels 换掉公开 client id 时改（全部 401 才需要动）
       # PEXELS_CLIENT_ID: ""
     user: "10001:10001"

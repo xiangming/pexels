@@ -14,19 +14,49 @@
 
 ## 部署
 
+代码来源固定为 `https://github.com/xiangming/pexels`（本仓库的 `fork` 远端），上游 `omkarcloud/pexels-scraper` 只作同步源。
+
 ```bash
-git clone <本仓库> /opt/pexels-scraper && cd /opt/pexels-scraper
-docker compose up -d --build
+git clone https://github.com/xiangming/pexels /opt/pexels-scraper/app
+cd /opt/pexels-scraper/app && docker compose up -d --build
 curl http://172.17.0.1:8000/health      # 宿主机自测
 ```
 
 端口绑在 `172.17.0.1`（docker0 网关）：宿主机和同机容器可达，公网连不上。不要改成 `0.0.0.0`，也不要在 nginx 上给它开 location——这个服务没有鉴权，谁拿到地址谁就能用你的 IP 刷 Pexels，被封的是服务器的 IP。
 
-geo-agent 那边（`/opt/geo-agent/app` 的 `.env.prod`）：
+### 出口（机房 IP 会被 Cloudflare 拦）
+
+2026-12-03 实测：从阿里云深圳（bgeo，120.76.250.82）访问 `www.pexels.com`，首页与 JSON API 都是 **403 + "Just a moment..."** 挑战页；`api.pexels.com` 正常回 401（可达），`images`/`videos` CDN 可直连。腾讯云的 81.71.68.119、47.76.118.62 的 JSON API 都是 200。
+
+所以这台机器上必须给 JSON 请求一个出口，视频下载不用管（CDN 直连）：
+
+```bash
+# bgeo 上，经腾讯云那台做 SSH 动态转发
+cat > /etc/systemd/system/pexels-tunnel.service <<'EOF'
+[Unit]
+Description=Pexels SOCKS 出口
+After=network-online.target
+Wants=network-online.target
+[Service]
+ExecStart=/usr/bin/ssh -N -D 172.17.0.1:1080 -i /root/.ssh/pexels_tunnel -p 8119 \
+  -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
+  -o ExitOnForwardFailure=yes root@81.71.68.119
+Restart=always
+RestartSec=5
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl enable --now pexels-tunnel
+```
+
+容器带 `PEXELS_PROXY=socks5h://172.17.0.1:1080` 启动（compose 里已留出这一行）。出口被封时把 systemd 里的地址换成备用的 `47.76.118.62`（同样是腾讯云，实测 200），`systemctl restart pexels-tunnel` 即可，不用重建容器。
+
+geo-agent 那边（`/opt/geo-agent/.env.prod`）：
 
 ```
 PEXELS_SCRAPER_URL=http://host.docker.internal:8000
 ```
+
 
 agent 容器已有 `extra_hosts: host.docker.internal:host-gateway`，不用改网络。改完 `docker compose up -d agent` 重启生效。
 
